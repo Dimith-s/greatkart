@@ -9,6 +9,9 @@ from django.utils.http import urlsafe_base64_encode,urlsafe_base64_decode
 from django.utils.encoding import force_bytes
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import EmailMessage
+from carts.views import _cart_id
+from carts.models import Cart,cartitem
+import requests
 # Create your views here.
 def register(request):
     if request.method == 'POST':
@@ -51,12 +54,50 @@ def login(request):
         password = request.POST['password']
 
         user = auth.authenticate(email=email,password= password)
-        print(user)
 
         if user is not None:
+            try:
+                cart = Cart.objects.get(cart_id=_cart_id(request))
+                is_cart_item_exists = cartitem.objects.filter(cart=cart).exists()
+                if is_cart_item_exists:
+                    cart_item =  cartitem.objects.filter(cart=cart)
+                    product_variation = []
+                    for item in cart_item:
+                        variation = item.variations.all()
+                        product_variation.append(list(variation))
+                    cart_item = cartitem.objects.filter(user=user)
+                    ex_var_list = []
+                    id = []
+                    for item in cart_item:
+                        existing_variation = item.variations.all()
+                        ex_var_list.append(list(existing_variation))
+                        id.append(item.id)
+                    for pr in product_variation:
+                        if pr in ex_var_list:
+                            item_id = id[index]
+                            item = cartitem.objects.get(id = item_id)
+                            item.quantity +=1
+                            item.user = user
+                            item.save()
+                        else:
+                            cartitem = cartitem.objects.filter(cart=cart)
+                            for item in cart_item:
+                                item.user = user
+                                item.save()
+            except:
+                pass
             auth.login(request,user)
             messages.success(request,'you are logged in')
-            return redirect('dashboard')
+            url=request.META.get('HTTP_REFERER')
+            try:
+                query = requests.utils.urlparse(url).query
+                params = dict(x.split('=') for x in query.split('&'))
+                if 'next' in params:
+                    nextpage = params['next']
+                    return redirect(nextpage)
+                
+            except:
+                return redirect('dashboard')
         else:
             messages.error(request,'invalid login credentials')
             return redirect('login')
